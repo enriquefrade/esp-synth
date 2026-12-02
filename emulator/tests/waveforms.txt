@@ -1,0 +1,16 @@
+# Purpose: square and triangle waveforms sound at the set frequency.
+#duration 2600
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 square
+@0 noteon 60
+@500 status
+@1000 wave 1 tri
+@1500 status
+#expect-serial ^v1 on\s+SQR
+#expect-serial ^v1 on\s+TRI
+#expect-loud 100 900
+#expect-freq 100 900 1000
+#expect-freq 1100 2400 1000

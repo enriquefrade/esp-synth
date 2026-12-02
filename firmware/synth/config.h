@@ -6,12 +6,12 @@
 // Buttons are active low (pulled up on the board).
 
 // Potentiometers (ADC1, header P1)
-constexpr int PIN_POT_FREQ   = 1;   // pot 1: frequency / ratio
+constexpr int PIN_POT_GLIDE  = 1;   // pot 1: glide time of the selected oscillator
 constexpr int PIN_POT_LEVEL  = 2;   // pot 2: level
 constexpr int PIN_POT_DETUNE = 3;   // pot 3: detune
 
 // Onboard buttons
-constexpr int PIN_BTN_BOOT = 0;     // Key1: waveform / pitch mode / sync combo
+constexpr int PIN_BTN_BOOT = 0;     // Key1: waveform / unison-poly mode / sync combo
 constexpr int PIN_BTN_KEY  = 18;    // Key4: select / toggle active
 
 // Sync input (header P1, 5 V signal conditioned to 3.3 V)

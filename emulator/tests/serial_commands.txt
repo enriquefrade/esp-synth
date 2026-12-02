@@ -1,0 +1,14 @@
+# Purpose: serial command replies, and noteon/noteoff change what is heard.
+#duration 2000
+@0 status
+@0 bogus
+@0 off 2
+@0 off 3
+@0 off 4
+@100 noteon 69
+@1000 noteoff 69
+#expect-serial ^v1 on\s
+#expect-serial ^ERR unknown command
+#expect-serial ^OK$
+#expect-freq 200 900 440
+#expect-silence 1400 1900

@@ -1,0 +1,17 @@
+# Purpose: phase-sync edges leave the audio and the serial console working.
+#duration 2000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 noteon 60
+@500 !sync
+@600 !sync
+@700 !sync
+@800 !sync
+@900 !sync
+@1500 status
+#expect-loud 200 1900
+#expect-freq 200 1900 261.63
+#expect-serial ^selected=1 sync=phase
+#expect-serial ^v1 on\s
+#expect-no-serial ^ERR

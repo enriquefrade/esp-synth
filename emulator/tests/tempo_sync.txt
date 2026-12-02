@@ -1,0 +1,7 @@
+# Purpose: tempo sync reports the external clock in status (120 BPM = 2 Hz).
+#duration 3500
+@0 sync tempo
+@0 !clock 120
+@3000 status
+#expect-serial ^selected=1 sync=tempo
+#expect-serial clock=2\.\d+Hz

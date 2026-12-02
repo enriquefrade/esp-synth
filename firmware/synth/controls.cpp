@@ -33,7 +33,7 @@ void begin(synth::Engine* engine) {
   pinMode(PIN_BTN_BOOT, INPUT_PULLUP);
   pinMode(PIN_BTN_KEY, INPUT_PULLUP);
 
-  analogSetPinAttenuation(PIN_POT_FREQ, ADC_11db);
+  analogSetPinAttenuation(PIN_POT_GLIDE, ADC_11db);
   analogSetPinAttenuation(PIN_POT_LEVEL, ADC_11db);
   analogSetPinAttenuation(PIN_POT_DETUNE, ADC_11db);
 

@@ -1,0 +1,18 @@
+# Purpose: poly mode sounds four notes on four voices, and turning them all off silences the mix.
+#duration 3000
+@0 mode poly
+@0 noteon 60 127
+@0 noteon 64 127
+@0 noteon 67 127
+@0 noteon 72 127
+@500 status
+@1000 off 1
+@1000 off 2
+@1000 off 3
+@1000 off 4
+@1500 status
+#expect-serial ^selected=1 sync=phase mode=poly
+#expect-serial ^v4 on\s
+#expect-serial ^v4 off\s
+#expect-loud 200 900
+#expect-silence 1100 2900
