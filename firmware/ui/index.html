@@ -14,6 +14,7 @@
   button:hover { border-color:var(--acc); }
   button.active { background:var(--acc); color:#06121f; border-color:var(--acc); }
   button:disabled { opacity:.45; cursor:not-allowed; }
+  #emu-open { font-size:13px; color:var(--acc); }
   #status { font-size:13px; color:var(--dim); }
   #status.ok { color:var(--on); }
   #status.err { color:var(--warn); }
@@ -41,13 +42,19 @@
   .hint { font-size:12px; color:var(--dim); margin-top:8px; }
   .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
   @media (max-width: 760px) { .voices { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns:1fr; } }
+  .fx-grid { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; }
+  @media (max-width: 760px) { .fx-grid { grid-template-columns: repeat(2, 1fr); } }
+  .env-grid { display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; }
+  @media (max-width: 760px) { .env-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <header>
   <h1>ESP Synth</h1>
   <button id="connect">Connect board</button>
+  <button id="emu-connect" hidden>Connect emulator</button>
   <button id="disconnect" disabled>Disconnect</button>
+  <a id="emu-open" href="/" target="_blank" rel="noopener" hidden>Open emulator board</a>
   <span id="status">Not connected. Use Chrome or Edge.</span>
 </header>
 
@@ -59,7 +66,11 @@
       <button data-oct="-1">-</button>
       <span id="oct">C4</span>
       <button data-oct="1">+</button>
-      <span class="hint" style="margin-left:auto">Computer keys: A W S E D F T G Y H U J K. Up to 4 notes at once.</span>
+      <span class="hint">Velocity</span>
+      <input type="range" id="vel" min="1" max="127" step="1" value="100" style="width:140px">
+      <span class="hint" id="velv">100</span>
+      <button id="kb-panic">Panic</button>
+      <span class="hint" style="margin-left:auto">Computer keys: A W S E D F T G Y H U J K. Poly plays up to 4 notes at once.</span>
     </div>
     <div class="keys" id="keys"></div>
   </section>
@@ -67,7 +78,26 @@
   <section>
     <h2>Voices</h2>
     <div class="voices" id="voices"></div>
-    <div class="hint">Click a voice to select it. Keys play on free voices. Sliders and wave buttons change the selected voice.</div>
+    <div class="hint">Click a voice to select it. Keys play through the enabled voices. Sliders and wave buttons change the selected voice.</div>
+  </section>
+
+  <section>
+    <h2>Envelope</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="env-refresh">Refresh</button>
+    </div>
+    <div class="env-grid" id="env"></div>
+    <div class="hint">One envelope for all oscillators. Changes apply from the next segment on.</div>
+  </section>
+
+  <section>
+    <h2>Effects</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="fx-all-off">All effects off</button>
+      <button id="fx-refresh">Refresh</button>
+    </div>
+    <div class="fx-grid" id="fx"></div>
+    <div class="hint">Signal order: vibrato (per voice), filter, tremolo, slicer, phaser, delay. Parameters can be set while an effect is off.</div>
   </section>
 
   <section>
@@ -81,17 +111,17 @@
         </select>
       </div>
       <div>
-        <label>Pot 1 unit (when pots are in control)</label>
-        <select id="pitch">
-          <option value="notes">Notes</option>
-          <option value="hz">Hz</option>
+        <label>Voice mode</label>
+        <select id="mode">
+          <option value="unison">Unison (one key plays all oscillators)</option>
+          <option value="poly">Poly (one key per oscillator)</option>
         </select>
       </div>
     </div>
     <div class="row" style="margin-top:12px">
       <button id="status-btn">Read status</button>
       <button id="free-all">Free all overrides (give pots back)</button>
-      <button id="panic">All voices off</button>
+      <button id="panic">All notes off</button>
     </div>
     <div class="hint">Overrides come from this UI. Turning a pot takes that parameter back.</div>
   </section>
@@ -112,10 +142,13 @@
 
   // ---------- state ----------
   let port = null, reader = null, writer = null, readLoopRunning = false;
+  let transport = null;                       // { write(line) } for the active connection, or null
+  let es = null;                              // EventSource while connected to the emulator
   let base = 60;                              // C4 at the left edge of the keyboard
-  const voices = [0,1,2,3].map(() => ({ active:false, wave:'saw', level:0.5, detune:0, hz:0, note:null, hold:null }));
+  const voices = [0,1,2,3].map(() => ({ active:false, wave:'saw', level:0.5, detune:0, glide:0, hz:0, note:'--', env:'idle' }));
   let selected = 0;
-  const held = new Map();                     // midi -> { voice, t }
+  const held = new Map();                     // midi -> key element, for keys that are down (noteon sent, noteoff not yet)
+  const keyMidi = new Map();                  // computer key -> midi it sent noteon for
   const pendingTimers = {};
   const queue = [];
   let busy = false;
@@ -137,11 +170,16 @@
       port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
       await port.open({ baudRate: 115200 });
       writer = port.writable.getWriter();
+      transport = { write: line => writer.write(new TextEncoder().encode(line + '\n')) };
       setStatus('Connected', 'ok');
-      $('connect').disabled = true; $('disconnect').disabled = false;
+      $('connect').disabled = true; $('emu-connect').disabled = true; $('disconnect').disabled = false;
       readLoop();
       await sleep(300);
       sendRaw('status', false);
+      await sleep(100);
+      sendRaw('fx');
+      await sleep(100);
+      sendRaw('env');
     } catch (e) {
       setStatus('Connect failed: ' + e.message, 'err');
     }
@@ -152,9 +190,23 @@
     try { if (reader) await reader.cancel(); } catch (_) {}
     try { if (writer) writer.releaseLock(); } catch (_) {}
     try { if (port) await port.close(); } catch (_) {}
+    if (es) { es.close(); es = null; }
     port = reader = writer = null;
-    $('connect').disabled = false; $('disconnect').disabled = true;
+    transport = null;
+    $('connect').disabled = false; $('emu-connect').disabled = false; $('disconnect').disabled = true;
     setStatus('Disconnected');
+  }
+
+  // Emulator transport: lines go out with POST /serial, come back on the SSE stream.
+  function connectEmulator() {
+    if (es || transport) return;
+    es = new EventSource('/serial/events');
+    es.onmessage = e => handleLine(e.data);
+    es.onerror = () => { if (es && es.readyState === EventSource.CLOSED) setStatus('Emulator stream closed', 'err'); };
+    transport = { write: line => fetch('/serial', { method: 'POST', body: line }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); }) };
+    setStatus('Connected to emulator', 'ok');
+    $('connect').disabled = true; $('emu-connect').disabled = true; $('disconnect').disabled = false;
+    sleep(300).then(() => sendRaw('status')).then(() => sleep(100)).then(() => sendRaw('fx')).then(() => sleep(100)).then(() => sendRaw('env'));
   }
 
   async function readLoop() {
@@ -185,7 +237,7 @@
     return new Promise(resolve => { queue.push({ line, resolve }); pump(); });
   }
   function pump() {
-    if (busy || !queue.length || !writer) return;
+    if (busy || !queue.length || !transport) return;
     busy = true;
     const job = queue.shift();
     current = job;
@@ -200,26 +252,38 @@
     job.resolve(reply || 'timeout');
     pump();
   }
+  // The single write path for both transports.
   async function writeLine(line) {
-    try { await writer.write(new TextEncoder().encode(line + '\n')); }
+    try { await transport.write(line); }
     catch (e) { setStatus('Write failed: ' + e.message, 'err'); finish('error'); }
   }
   // Fire-and-forget (status and help print multiple lines without OK).
-  function sendRaw(line) { if (writer) writeLine(line); }
+  function sendRaw(line) { if (transport) writeLine(line); }
 
   function handleLine(line) {
     if (!line) return;
     if (line === 'OK') { log('ok'); finish('OK'); return; }
     if (line.startsWith('ERR')) { log(line); finish(line); return; }
-    const m = line.match(/^v(\d) (on |off) (SAW|SQR|TRI) hz=([\d.]+) level=([\d.]+) detune=([+-]?\d+)c/);
+    // Optional glide=, note= and env= fields come after detune; older lines without them still match.
+    const m = line.match(/^v(\d) (on |off) (SAW|SQR|TRI) hz=([\d.]+) level=([\d.]+) detune=([+-]?\d+)c(?: glide=(\d+)ms)?(?: note=(\S+))?(?: env=(\w+))?/);
     if (m) {
       const v = voices[parseInt(m[1],10)-1];
       v.active = m[2] === 'on '; v.wave = m[3] === 'SAW' ? 'saw' : m[3] === 'SQR' ? 'square' : 'tri';
       v.hz = parseFloat(m[4]); v.level = parseFloat(m[5]); v.detune = parseInt(m[6],10);
+      if (m[7] !== undefined) v.glide = parseInt(m[7],10);
+      v.note = m[8] || '--'; v.env = m[9] || 'idle';
       renderVoices(); return;
     }
-    const s = line.match(/^selected=(\d) sync=(\w+) pitch=(\w+)/);
-    if (s) { $('sync').value = s[2]; $('pitch').value = s[3]; return; }
+    const fxs = parseFxStatus(line);
+    if (fxs) { setFxFromStatus(fxs); return; }
+    const s = line.match(/^selected=(\d) sync=(\w+) mode=(\w+)/);
+    if (s) {
+      $('sync').value = s[2];
+      if (s[3] === 'unison' || s[3] === 'poly') $('mode').value = s[3];
+      return;
+    }
+    const envs = parseEnvStatus(line);
+    if (envs) { setEnvFromStatus(envs); return; }
     log(line);
   }
 
@@ -237,13 +301,15 @@
           <span class="name">Voice ${i+1}</span>
           <button class="pill-btn ${v.active ? 'pill on' : 'pill'}" data-act="${i}">${v.active ? 'ON' : 'OFF'}</button>
         </div>
-        <div class="readout">${v.note !== null ? noteName(v.note) : '--'} ${v.hz ? v.hz.toFixed(1) + ' Hz' : ''}</div>
+        <div class="readout">${v.note} · ${v.env} · ${v.hz ? v.hz.toFixed(1) + ' Hz' : '--'}</div>
         <div class="row wave-btns">${WAVES.map(([k,lab]) =>
           `<button data-wave="${i}:${k}" class="${v.wave===k?'active':''}">${lab}</button>`).join('')}</div>
         <label>Level <span>${v.level.toFixed(2)}</span></label>
         <input type="range" min="0" max="1" step="0.01" value="${v.level}" data-level="${i}">
         <label>Detune <span>${v.detune >= 0 ? '+' : ''}${v.detune} c</span></label>
         <input type="range" min="-50" max="50" step="1" value="${v.detune}" data-detune="${i}">
+        <label>Glide <span>${v.glide} ms</span></label>
+        <input type="range" min="0" max="2000" step="10" value="${v.glide}" data-glide="${i}">
         <div class="row" style="margin-top:10px"><button data-free="${i}">Free (pots)</button></div>`;
       el.addEventListener('click', e => {
         if (e.target.closest('input, button')) return;
@@ -273,7 +339,7 @@
       send(`wave ${+i+1} ${w === 'tri' ? 'tri' : w === 'square' ? 'square' : 'saw'}`);
       renderVoices();
     }
-    if (free !== undefined) { send(`free ${+free+1}`); voices[+free].note = null; }
+    if (free !== undefined) send(`free ${+free+1}`);
   });
   $('voices').addEventListener('input', e => {
     const lv = e.target.dataset.level, dt = e.target.dataset.detune;
@@ -285,7 +351,177 @@
       const i = +dt; voices[i].detune = +e.target.value;
       throttled('dt'+i, () => send(`detune ${i+1} ${voices[i].detune}`));
     }
+    const gl = e.target.dataset.glide;
+    if (gl !== undefined) {
+      const i = +gl; voices[i].glide = +e.target.value;
+      throttled('gl'+i, () => send(`glide ${i+1} ${voices[i].glide}`));
+    }
   });
+
+  // ---------- envelope ----------
+  // Same ranges and defaults as firmware/synth/env_params.h (kEnvParams). Step 1 = whole ms.
+  const ENV_DEFS = [
+    { name:'attack', label:'Attack', unit:'ms', min:0, max:5000, def:5, step:1 },
+    { name:'decay', label:'Decay', unit:'ms', min:0, max:5000, def:200, step:1 },
+    { name:'sustain', label:'Sustain', min:0, max:1, def:0.7, step:0.01 },
+    { name:'release', label:'Release', unit:'ms', min:0, max:5000, def:300, step:1 },
+  ];
+  const envState = Object.fromEntries(ENV_DEFS.map(p => [p.name, p.def]));
+  // Whole numbers bare, others to 2 decimals. Same text for the label and the command.
+  const envText = (p, v) => p.step === 1 ? String(Math.round(v)) : v.toFixed(2);
+  const envSlider = name => $('env').querySelector(`input[data-env="${name}"]`);
+  const envValEl = name => $('env').querySelector(`[data-env-val="${name}"]`);
+
+  // Status line from `env`, e.g. "env attack=5 decay=200 sustain=0.70 release=300". Null for other lines.
+  function parseEnvStatus(line) {
+    if (!/^env \w+=[-\d.]+( \w+=[-\d.]+)*$/.test(line)) return null;
+    const params = {};
+    for (const [, k, v] of line.matchAll(/(\w+)=([-\d.]+)/g)) params[k] = parseFloat(v);
+    return params;
+  }
+  function setEnvFromStatus(params) {
+    for (const d of ENV_DEFS) if (d.name in params) envState[d.name] = params[d.name];
+    renderEnv();
+  }
+  function buildEnv() {
+    $('env').innerHTML = ENV_DEFS.map(p => `
+      <div>
+        <label>${p.label}${p.unit ? ' (' + p.unit + ')' : ''} <span data-env-val="${p.name}"></span></label>
+        <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" data-env="${p.name}">
+      </div>`).join('');
+  }
+  function renderEnv() {
+    ENV_DEFS.forEach(p => {
+      const input = envSlider(p.name);
+      if (document.activeElement === input) return;   // the slider the user is moving keeps its value
+      input.value = envState[p.name];
+      envValEl(p.name).textContent = envText(p, envState[p.name]);
+    });
+  }
+  $('env').addEventListener('input', e => {
+    const name = e.target.dataset.env; if (!name) return;
+    const p = ENV_DEFS.find(d => d.name === name);
+    envState[name] = +e.target.value;
+    envValEl(name).textContent = envText(p, envState[name]);
+    throttled('env:' + name, () => send(`env ${name} ${envText(p, envState[name])}`));
+  });
+  $('env-refresh').addEventListener('click', () => sendRaw('env'));
+
+  // ---------- effects ----------
+  // Same table as firmware/synth/fx_params.h (order matters). step 1 = whole numbers.
+  const FX_DEFS = [
+    { name:'filter', label:'Filter', params:[
+      { name:'cutoff', label:'Cutoff', unit:'Hz', min:20, max:10000, def:2000, step:1 },
+      { name:'res', label:'Resonance', min:0, max:0.95, def:0.2, step:0.01 } ] },
+    { name:'tremolo', label:'Tremolo', params:[
+      { name:'rate', label:'Rate', unit:'Hz', min:0.1, max:20, def:5, step:0.01 },
+      { name:'depth', label:'Depth', min:0, max:1, def:0.5, step:0.01 } ] },
+    { name:'vibrato', label:'Vibrato', params:[
+      { name:'rate', label:'Rate', unit:'Hz', min:0.1, max:20, def:5, step:0.01 },
+      { name:'depth', label:'Depth', unit:'cents', min:0, max:100, def:20, step:1 } ] },
+    { name:'delay', label:'Delay', params:[
+      { name:'time', label:'Time', unit:'ms', min:10, max:1000, def:300, step:1 },
+      { name:'feedback', label:'Feedback', min:0, max:0.95, def:0.4, step:0.01 },
+      { name:'mix', label:'Mix', min:0, max:1, def:0.3, step:0.01 } ] },
+    { name:'phaser', label:'Phaser', params:[
+      { name:'rate', label:'Rate', unit:'Hz', min:0.05, max:5, def:0.5, step:0.01 },
+      { name:'depth', label:'Depth', min:0, max:1, def:0.7, step:0.01 },
+      { name:'feedback', label:'Feedback', min:0, max:0.9, def:0.5, step:0.01 } ] },
+    { name:'slicer', label:'Slicer', params:[
+      { name:'rate', label:'Rate', unit:'slices/s', min:0.5, max:32, def:4, step:0.01 },
+      { name:'duty', label:'Duty', min:0.05, max:1, def:0.5, step:0.01 },
+      { name:'depth', label:'Depth', min:0, max:1, def:1, step:0.01 },
+      { name:'div', label:'Div', unit:'per beat', min:0, max:16, def:0, step:1, zero:'free' } ] },
+  ];
+  const fxState = {};   // name -> { on, p: { param: value } }; starts at the device defaults, all off
+  FX_DEFS.forEach(d => { fxState[d.name] = { on:false, p: Object.fromEntries(d.params.map(p => [p.name, p.def])) }; });
+
+  // Status line from `fx`, e.g. "fx delay off time=300 feedback=0.40 mix=0.30". Null for other lines.
+  function parseFxStatus(line) {
+    const m = line.match(/^fx (\w+) (on|off)((?: \w+=[-\d.]+)*)$/);
+    if (!m) return null;
+    const params = {};
+    for (const [, k, v] of m[3].matchAll(/(\w+)=([-\d.]+)/g)) {
+      const x = parseFloat(v);
+      if (!Number.isNaN(x)) params[k] = x;
+    }
+    return { name: m[1], on: m[2] === 'on', params };
+  }
+  function setFxFromStatus(s) {
+    const def = FX_DEFS.find(d => d.name === s.name);
+    if (!def) return;
+    const st = fxState[s.name];
+    st.on = s.on;
+    for (const k in s.params) if (def.params.some(p => p.name === k)) st.p[k] = s.params[k];
+    renderFx();
+  }
+
+  // Wire value for the command: integers bare, others to 2 decimals.
+  const fxArg = v => Number.isInteger(v) ? String(v) : v.toFixed(2);
+  // Label text: whole numbers for step-1 params, 2 decimals otherwise; `zero` replaces 0 (slicer div = free).
+  const fxText = (p, v) => (p.zero !== undefined && v === 0) ? p.zero : (p.step === 1 ? String(Math.round(v)) : v.toFixed(2));
+  const fxSlider = (fx, pn) => $('fx').querySelector(`input[data-fx="${fx}"][data-param="${pn}"]`);
+  const fxValEl = (fx, pn) => $('fx').querySelector(`[data-val="${fx}.${pn}"]`);
+
+  // Cards are built once and updated in place, so a slider being dragged is not replaced.
+  function buildFx() {
+    const box = $('fx');
+    box.innerHTML = '';
+    FX_DEFS.forEach(d => {
+      const card = document.createElement('div');
+      card.className = 'voice';
+      card.innerHTML = `
+        <div class="top">
+          <span class="name">${d.label}</span>
+          <button class="pill" data-fx-toggle="${d.name}">OFF</button>
+        </div>
+        ${d.params.map(p => `
+          <label>${p.label}${p.unit ? ' (' + p.unit + ')' : ''} <span data-val="${d.name}.${p.name}"></span></label>
+          <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" data-fx="${d.name}" data-param="${p.name}">`).join('')}`;
+      box.appendChild(card);
+    });
+  }
+
+  function renderFx() {
+    FX_DEFS.forEach(d => {
+      const st = fxState[d.name];
+      const btn = $('fx').querySelector(`[data-fx-toggle="${d.name}"]`);
+      btn.textContent = st.on ? 'ON' : 'OFF';
+      btn.className = st.on ? 'pill on' : 'pill';
+      d.params.forEach(p => {
+        const input = fxSlider(d.name, p.name);
+        if (document.activeElement === input) return;   // the slider the user is moving keeps its value
+        const v = st.p[p.name];
+        input.value = v;
+        fxValEl(d.name, p.name).textContent = fxText(p, v);
+      });
+    });
+  }
+
+  $('fx').addEventListener('click', e => {
+    const t = e.target.closest('[data-fx-toggle]'); if (!t) return;
+    const name = t.dataset.fxToggle, st = fxState[name];
+    st.on = !st.on;
+    send(`fx ${name} ${st.on ? 'on' : 'off'}`);
+    renderFx();
+  });
+  $('fx').addEventListener('input', e => {
+    const el = e.target; if (!el.dataset.param) return;
+    const name = el.dataset.fx, pn = el.dataset.param;
+    const p = FX_DEFS.find(d => d.name === name).params.find(x => x.name === pn);
+    const st = fxState[name];
+    st.p[pn] = +el.value;
+    fxValEl(name, pn).textContent = fxText(p, st.p[pn]);
+    throttled(`fx:${name}:${pn}`, () => send(`fx ${name} ${pn} ${fxArg(st.p[pn])}`));
+  });
+  $('fx-all-off').addEventListener('click', () => {
+    send('fx off').then(() => {
+      FX_DEFS.forEach(d => { fxState[d.name].on = false; });
+      renderFx();
+      sendRaw('fx');
+    });
+  });
+  $('fx-refresh').addEventListener('click', () => sendRaw('fx'));
 
   // ---------- keyboard ----------
   function buildKeys() {
@@ -320,69 +556,66 @@
     $('oct').textContent = noteName(base);
   }
 
+  // The firmware allocates voices. The browser only tracks which keys are down, so each
+  // key sends one noteon on press and one noteoff on release, and repeats are ignored.
   function noteOn(midi, el) {
     if (held.has(midi)) return;
-    // Find a voice that is not holding a note; otherwise steal the oldest.
-    const used = new Set([...held.values()].map(h => h.voice));
-    let v = [0,1,2,3].find(i => !used.has(i));
-    if (v === undefined) {
-      let oldest = null;
-      for (const [m, h] of held) if (!oldest || h.t < oldest.h.t) oldest = { m, h };
-      v = oldest.h.voice;
-      held.delete(oldest.m);
-    }
-    held.set(midi, { voice: v, t: Date.now() });
-    voices[v].note = midi; voices[v].active = true;
+    held.set(midi, el);
     if (el) el.classList.add('down');
-    send(`note ${v+1} ${midi}`).then(() => send(`on ${v+1}`));
-    renderVoices();
+    send(`noteon ${midi} ${+$('vel').value}`);
   }
 
-  function noteOff(midi, el) {
-    const h = held.get(midi);
-    if (!h) return;
+  function noteOff(midi) {
+    if (!held.has(midi)) return;
+    const el = held.get(midi);
     held.delete(midi);
     if (el) el.classList.remove('down');
-    voices[h.voice].note = null; voices[h.voice].active = false;
-    send(`off ${h.voice+1}`);
-    renderVoices();
+    send(`noteoff ${midi}`);
   }
 
   function bindKeys() {
     $('keys').addEventListener('pointerdown', e => {
       const el = e.target.closest('.wk, .bk'); if (!el) return;
       el.setPointerCapture(e.pointerId);
-      noteOn(base + +el.dataset.off, el);
-      el._midi = base + +el.dataset.off;
+      el._midi = base + +el.dataset.off;      // remembered so the release matches the press even if the octave changes
+      noteOn(el._midi, el);
     });
     $('keys').addEventListener('pointerup', e => {
       const el = e.target.closest('.wk, .bk'); if (!el) return;
-      noteOff(base + +el.dataset.off, el);
+      noteOff(el._midi);
     });
     $('keys').addEventListener('pointercancel', e => {
       const el = e.target.closest('.wk, .bk'); if (!el) return;
-      noteOff(base + +el.dataset.off, el);
+      noteOff(el._midi);
     });
   }
 
-  const pressedKeys = new Set();
   window.addEventListener('keydown', e => {
     if (e.repeat) return;
     const k = e.key.toLowerCase();
     if (!(k in KEYMAP) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.activeElement && ['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) return;
-    pressedKeys.add(k);
+    if (keyMidi.has(k)) return;               // already down
     const midi = base + KEYMAP[k];
-    const el = document.querySelector(`#keys [data-off="${KEYMAP[k]}"]`);
-    noteOn(midi, el);
+    keyMidi.set(k, midi);
+    noteOn(midi, document.querySelector(`#keys [data-off="${KEYMAP[k]}"]`));
   });
   window.addEventListener('keyup', e => {
     const k = e.key.toLowerCase();
-    if (!(k in KEYMAP)) return;
-    const midi = base + KEYMAP[k];
-    const el = document.querySelector(`#keys [data-off="${KEYMAP[k]}"]`);
-    noteOff(midi, el);
+    if (!keyMidi.has(k)) return;
+    noteOff(keyMidi.get(k));                  // the midi from the press, even if the octave changed since
+    keyMidi.delete(k);
   });
+  $('vel').addEventListener('input', () => { $('velv').textContent = $('vel').value; });
+  // Stops every note and clears the pressed-key visuals.
+  function allNotesOff() {
+    held.clear(); keyMidi.clear();
+    document.querySelectorAll('#keys .down').forEach(el => el.classList.remove('down'));
+    send('panic');                            // queued, so noteons sent before it still go first
+  }
+  $('kb-panic').addEventListener('click', allNotesOff);
+  // Leaving the window while a computer key is down would leave its note stuck on.
+  window.addEventListener('blur', () => { if (held.size) allNotesOff(); });
 
   document.querySelectorAll('button[data-oct]').forEach(b => b.addEventListener('click', () => {
     base = Math.min(96, Math.max(24, base + 12 * +b.dataset.oct));
@@ -391,25 +624,34 @@
 
   // ---------- global controls ----------
   $('connect').addEventListener('click', connect);
+  $('emu-connect').addEventListener('click', connectEmulator);
   $('disconnect').addEventListener('click', disconnect);
   $('sync').addEventListener('change', e => send(`sync ${e.target.value}`));
-  $('pitch').addEventListener('change', e => send(`pitch ${e.target.value}`));
+  $('mode').addEventListener('change', e => send(`mode ${e.target.value}`));
   $('status-btn').addEventListener('click', () => sendRaw('status'));
   $('free-all').addEventListener('click', async () => {
     for (let i = 1; i <= 4; i++) await send(`free ${i}`);
     log('all overrides cleared');
   });
-  $('panic').addEventListener('click', async () => {
-    held.clear();
-    for (let i = 1; i <= 4; i++) { voices[i-1].active = false; voices[i-1].note = null; await send(`off ${i}`); }
-    renderVoices();
-  });
+  // Stops notes only; oscillators stay enabled (off <v> now disables an oscillator).
+  $('panic').addEventListener('click', allNotesOff);
 
   // ---------- init ----------
   buildKeys();
   bindKeys();
   renderVoices();
+  buildFx();
+  renderFx();
+  buildEnv();
+  renderEnv();
   if (!('serial' in navigator)) $('connect').disabled = true;
+  // Offer the emulator only when the bridge server says it is there.
+  fetch('/status').then(r => r.json()).then(j => {
+    if (j && j.emulator === true) {
+      $('emu-connect').hidden = false; $('emu-connect').disabled = false;
+      $('emu-open').hidden = false;
+    }
+  }).catch(() => {});
 })();
 </script>
 </body>
