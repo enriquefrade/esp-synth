@@ -26,7 +26,7 @@ Source: [images/breadboard-layout.svg](images/breadboard-layout.svg)
 
 | Button | GPIO | Board hardware | Planned use |
 |---|---|---|---|
-| Key1 (BOOT) | GPIO0 | Pulled up on board | Cycle waveform |
+| Key1 (BOOT) | GPIO0 | Pulled up on board | Short press: cycle waveform. Long press (about 0.7 s): toggle unison or poly. |
 | Key4 (KEY) | GPIO18 | Pulled up by 10k (R17) | Short press: select next oscillator. Long press: toggle active. |
 | Key3 (PWR, per schematic) | n/a | Power switch circuit, not a GPIO | Not usable |
 
@@ -36,9 +36,11 @@ Both buttons are pulled up on the board, so connect them to GND when pressed. No
 
 | Pot | GPIO | Controls (selected oscillator) |
 |---|---|---|
-| Pot 1 | GPIO1 (ADC1) | Frequency |
+| Pot 1 | GPIO1 (ADC1) | Glide time, 0 to 2 s |
 | Pot 2 | GPIO2 (ADC1) | Level |
 | Pot 3 | GPIO3 (ADC1) | Detune |
+
+Pot 1 does not set pitch. Pitch comes from note input (serial and the browser panel today). See [notes.md](notes.md).
 
 Wiring: one end to VCC3V3 (P1 pin 1), other end to GND (P1 pin 3), wiper to the GPIO.
 
@@ -67,6 +69,6 @@ sync in (5 V) ---[ 1k series ]---+---> GPIO17
 - Firmware: detect rising edges with an interrupt, and debounce if needed.
 
 Mode A (v1): reset oscillator phases on each rising edge.
-Mode B (later): tempo sync, where frequency follows the incoming clock.
+Mode B: tempo sync. It measures the incoming clock for the slicer's division and the screen. It does not set pitch.
 
 Open: confirm the sync source's output impedance and whether it is a true 0-5 V square wave or a pulse with a different duty cycle. Adjust the divider if needed.

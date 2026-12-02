@@ -1,0 +1,11 @@
+# Purpose: boot banner, display draws, silent at boot, then a note sounds on all four oscillators.
+#duration 2000
+@500 status
+@1000 noteon 60
+#expect-serial ^synth ready
+#expect-no-serial ^audio init failed
+#expect-serial ^selected=1 sync=phase mode=unison
+#expect-serial ^v1 on\s+SAW hz=0\.00 level=0\.50 detune=\+0c glide=0ms note=-- env=idle$
+#expect-frame-ink 2001
+#expect-silence 100 900
+#expect-loud 1200 1900

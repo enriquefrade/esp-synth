@@ -1,0 +1,9 @@
+# Purpose: pot 1 sets the glide time of the selected voice, and an unselected voice keeps its glide. Pot 1 never sets pitch.
+#duration 2000
+@0 !pot 1 0
+@600 !pot 1 3500
+@1200 sel 2
+@1600 status
+#expect-serial ^v1 on\s+SAW hz=0\.00 .*glide=14[56]\dms
+#expect-serial ^v2 on\s+SQR hz=0\.00 .*glide=0ms
+#expect-serial ^selected=2 sync=phase

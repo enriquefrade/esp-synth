@@ -1,0 +1,19 @@
+# Purpose: low-pass filter removes a 1 kHz square when on, and bypass brings it back.
+#duration 2400
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 square
+@0 noteon 60 127
+@1000 fx filter cutoff 200
+@1000 fx filter on
+@1500 fx
+@2000 fx filter off
+@2050 fx
+#expect-serial ^fx filter on cutoff=200 res=0\.20$
+#expect-serial ^fx filter off cutoff=200 res=0\.20$
+#expect-loud 100 900
+#expect-silence 1100 1900 0.03
+#expect-loud 2100 2400
+#expect-freq 2100 2400 1000

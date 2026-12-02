@@ -134,6 +134,14 @@ inline float potToDetune(uint16_t raw) {
   return t * 50.0f;
 }
 
+// Maps a 12-bit pot reading to a glide time in ms: 2000 * (raw/4095)^2, so short times
+// are easy to set. Under 5 ms counts as 0 (no glide).
+inline float potToGlideMs(uint16_t raw) {
+  float t = (float)raw / 4095.0f;
+  float ms = 2000.0f * t * t;
+  return ms < 5.0f ? 0.0f : ms;
+}
+
 // Tempo sync ratios selected by pot 1.
 constexpr float kTempoRatios[5] = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f};
 

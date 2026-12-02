@@ -1,0 +1,23 @@
+# Purpose: KEY long press toggles voice 1 off, a BOOT tap cycles its waveform SAW to SQR, and a BOOT long press switches to poly.
+#duration 3000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 noteon 60 127
+@500 !key down
+@1300 !key up
+@1400 status
+@1600 on 1
+@1800 !boot down
+@1900 !boot up
+@2000 status
+@2100 !boot down
+@2900 !boot up
+@2950 status
+#expect-loud 200 480
+#expect-serial ^v1 off\s
+#expect-silence 1400 1590
+#expect-loud 1700 1790
+#expect-serial ^v1 on\s+SQR
+#expect-serial ^selected=1 sync=phase mode=poly
+#expect-silence 2850 2990

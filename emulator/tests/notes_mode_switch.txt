@@ -1,0 +1,21 @@
+# Purpose: BOOT long press and the mode command switch unison/poly, and each switch releases held notes.
+#duration 3000
+@0 noteon 60 127
+@300 status
+@500 !boot down
+@1300 !boot up
+@1320 status
+@1500 noteon 64 127
+@1550 status
+@2000 mode unison
+@2050 status
+@2300 noteon 67 127
+@2350 status
+#expect-loud 100 480
+#expect-serial ^selected=1 sync=phase mode=poly
+#expect-serial ^v1 on\s+SAW hz=261\.63 .*note=-- env=idle
+#expect-serial ^v1 on\s+SAW hz=329\.63 .*note=E4
+#expect-silence 1330 1490
+#expect-silence 2020 2280
+#expect-serial ^v4 on\s+SAW hz=392\.00 .*note=G4
+#expect-loud 2400 2900

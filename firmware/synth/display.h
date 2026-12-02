@@ -11,15 +11,18 @@ struct VoiceView {
   float level = 0.0f;         // 0..1
   float detuneCents = 0.0f;
   float hz = 0.0f;
+  float glideMs = 0.0f;
+  bool sounding = false;      // envelope not idle
   char label[12] = "";        // note name, Hz, or tempo ratio
 };
 
 struct State {
   VoiceView voices[synth::kVoices];
   int selected = 0;
-  bool hzMode = false;        // false = notes
+  bool poly = false;          // voice mode: false = unison
   bool tempoSync = false;
   float clockHz = 0.0f;
+  char fxLabel[40] = "";       // enabled effects, e.g. "FX: FLT DLY"
 };
 
 void begin();

@@ -1,0 +1,18 @@
+# Purpose: delay repeats the sound after the voice is off, then goes quiet.
+#duration 3000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 square
+@0 fx delay time 200
+@0 fx delay feedback 0.5
+@0 fx delay mix 0.8
+@0 fx delay on
+@0 noteon 60 127
+@500 fx
+@1000 off 1
+#expect-serial ^fx delay on time=200 feedback=0\.50 mix=0\.80$
+#expect-loud 100 900
+#expect-loud 1000 1150 0.1
+#expect-silence 2800 3000 0.01

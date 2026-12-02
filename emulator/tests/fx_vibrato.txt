@@ -1,0 +1,13 @@
+# Purpose: vibrato at depth 0 leaves the pitch at 1000 Hz, and fx shows vibrato on.
+#duration 2000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 tri
+@0 noteon 60 127
+@0 fx vibrato depth 0
+@0 fx vibrato on
+@1000 fx
+#expect-serial ^fx vibrato on rate=5\.00 depth=0$
+#expect-freq 300 1800 1000 2

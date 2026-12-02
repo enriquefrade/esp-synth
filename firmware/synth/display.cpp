@@ -49,17 +49,20 @@ void drawTile(U8G2 *u8g2, int index, const VoiceView &v, bool selected) {
   snprintf(text, sizeof(text), "OSC %d", index + 1);
   u8g2->drawStr(x + 10, kTileTop + 18, text);
 
-  // Active / inactive indicator
+  // Enabled / disabled indicator, and a filled square while the oscillator sounds.
   if (v.active) {
     u8g2->drawDisc(x + kTileWidth - 16, kTileTop + 13, 5);
   } else {
     u8g2->drawCircle(x + kTileWidth - 16, kTileTop + 13, 5);
   }
+  if (v.sounding) {
+    u8g2->drawBox(x + kTileWidth - 32, kTileTop + 9, 8, 8);
+  }
 
   // Waveform icon
   drawWave(u8g2, x + 10, kTileTop + 30, kTileWidth - 20, 40, v.wave);
 
-  // Label: note, Hz, or tempo ratio
+  // Label: the note being played (or --), or a fixed-pitch override in Hz
   u8g2->setFont(u8g2_font_helvB12_tf);
   u8g2->drawStr(x + 10, kTileTop + 92, v.label);
 
@@ -75,8 +78,14 @@ void drawTile(U8G2 *u8g2, int index, const VoiceView &v, bool selected) {
     u8g2->drawBox(x + 11, kTileTop + 125, fill, 8);
   }
 
-  // Waveform name
+  // Waveform name and glide time
   u8g2->drawStr(x + 10, kTileTop + 160, synth::Engine::waveName(v.wave));
+  if (v.glideMs >= 1000.0f) {
+    snprintf(text, sizeof(text), "gl %.1fs", v.glideMs / 1000.0f);
+  } else {
+    snprintf(text, sizeof(text), "gl %.0fms", v.glideMs);
+  }
+  u8g2->drawStr(x + 10, kTileTop + 180, text);
 }
 
 }  // namespace
@@ -101,15 +110,25 @@ void draw(const State &state) {
     snprintf(header, sizeof(header), "SYNC: PHASE");
   }
   u8g2->drawStr(8, 14, header);
-  u8g2->drawStr(kWidth - 8 - u8g2->getStrWidth(state.hzMode ? "PITCH: HZ" : "PITCH: NOTE"), 14,
-                state.hzMode ? "PITCH: HZ" : "PITCH: NOTE");
+  const char *mode = state.poly ? "POLY" : "UNISON";
+  u8g2->drawStr(kWidth - 8 - u8g2->getStrWidth(mode), 14, mode);
+
+  // Effects, centred between the sync and voice-mode labels. In tempo mode the sync label is
+  // long, so the effects label moves right to stay clear of it.
+  if (state.fxLabel[0]) {
+    int w = u8g2->getStrWidth(state.fxLabel);
+    int x = (kWidth - w) / 2;
+    int leftEnd = 8 + u8g2->getStrWidth(header) + 12;
+    if (x < leftEnd) x = leftEnd;
+    u8g2->drawStr(x, 14, state.fxLabel);
+  }
 
   for (int i = 0; i < synth::kVoices; i++) {
     drawTile(u8g2, i, state.voices[i], i == state.selected);
   }
 
   u8g2->setDrawColor(1);
-  u8g2->drawStr(8, 290, "KEY sel/on-off  BOOT wave  hold BOOT pitch  KEY+BOOT sync");
+  u8g2->drawStr(8, 290, "KEY sel/on-off  BOOT wave  hold BOOT mode  KEY+BOOT sync");
 
   u8g2->sendBuffer();
 }

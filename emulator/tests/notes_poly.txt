@@ -1,0 +1,26 @@
+# Purpose: poly allocation: new notes take idle voices, a released voice is reused, and a fifth note steals the oldest voice. Four held notes are loud.
+#duration 2600
+@0 mode poly
+@100 noteon 60 127
+@200 noteon 64 127
+@300 noteon 67 127
+@400 noteon 72 127
+@700 status
+@800 noteoff 64
+@1000 status
+@1250 status
+@1300 noteon 79 127
+@1500 status
+@1700 noteon 76 127
+@1900 status
+#expect-serial ^selected=1 sync=phase mode=poly
+#expect-serial ^v1 on\s+SAW hz=261\.63 .*note=C4 env=sustain
+#expect-serial ^v2 on\s+SQR hz=329\.63 .*note=E4 env=sustain
+#expect-serial ^v3 on\s+TRI hz=392\.00 .*note=G4 env=sustain
+#expect-serial ^v4 on\s+SAW hz=523\.25 .*note=C5 env=sustain
+#expect-serial ^v2 on\s+SQR hz=329\.63 .*note=E4 env=release
+#expect-serial ^v2 on\s+SQR hz=329\.63 .*note=-- env=idle
+#expect-serial ^v2 on\s+SQR hz=783\.99 .*note=G5
+#expect-serial ^v1 on\s+SAW hz=659\.26 .*note=E5
+#expect-loud 500 790 0.1
+#expect-loud 1500 1690 0.1
