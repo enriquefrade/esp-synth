@@ -6,8 +6,11 @@
 
 | Path | What it is |
 |---|---|
-| `synth/synth.ino` | Main sketch: button handling, pot takeover, UI state, loop |
-| `synth/engine.{h,cpp}` | Oscillators (saw, square, triangle) and mixing. No Arduino deps. |
+| `synth/synth.ino` | Main sketch: button handling, pot takeover, note routing, UI state, loop |
+| `synth/engine.{h,cpp}` | Oscillators (saw, square, triangle), glide, envelope, and mixing. No Arduino deps. |
+| `synth/notes.{h,cpp}` | Unison note stack and poly voice allocator. No Arduino deps. See [docs/notes.md](../docs/notes.md). |
+| `synth/env_params.h` | Envelope, glide, and note-range tables shared by the parser and the engine |
+| `synth/cmd.{h,cpp}` | Serial command parser. No Arduino deps. |
 | `synth/logic.h` | Button gestures, pot filter, pot mappings, clock tracker. No Arduino deps. |
 | `synth/controls.{h,cpp}` | Pins, ADC reads, sync interrupt |
 | `synth/display.{h,cpp}` | 400 x 300 screen layout (U8g2 on the ST7305 driver) |
@@ -23,15 +26,45 @@
 | KEY tap | Select next oscillator |
 | KEY hold | Toggle selected oscillator on/off |
 | BOOT tap | Cycle waveform (saw, square, triangle) |
-| BOOT hold | Toggle pitch mode: notes or Hz |
+| BOOT hold | Toggle voice mode: unison or poly. Switching releases held notes. |
 | KEY held + BOOT tap | Toggle sync mode: phase reset or tempo |
-| Pot 1 (GPIO1) | Frequency: note (notes mode), Hz (Hz mode), or ratio of the clock (tempo mode) |
+| Pot 1 (GPIO1) | Glide time of the selected oscillator, 0 to 2 s. Pot 1 does not set pitch. |
 | Pot 2 (GPIO2) | Level |
 | Pot 3 (GPIO3) | Detune, -50 to +50 cents |
 
 Pots use soft takeover. After you select an oscillator, a pot only controls it once it moves away from the stored value.
 
-Sync input (GPIO17): rising edges reset oscillator phases (phase mode) or set the clock for tempo mode. Tempo ratios: x0.25, x0.5, x1, x2, x4.
+The board is silent until a note arrives. Notes come from serial (`noteon`) and the browser panel. BLE MIDI, DIN MIDI, and CV/Gate are planned.
+
+Sync input (GPIO17): rising edges reset oscillator phases (phase mode) or set the clock for tempo mode. Tempo mode measures the clock for the slicer and the screen. It does not set pitch.
+
+### Notes (serial)
+
+Full reply and error formats: [docs/notes.md](../docs/notes.md).
+
+| Command | Effect |
+|---|---|
+| `noteon <note> [velocity]` | Key down. Note 0-127, velocity 1-127 (default 100). |
+| `noteoff <note>` | Key up. |
+| `panic` | All notes off now, held keys cleared. |
+| `mode unison` / `mode poly` | Voice mode. Switching releases all notes. |
+| `env` / `env <param> <value>` | Show or set the envelope: `attack` and `decay` (ms), `sustain` (0-1), `release` (ms). |
+| `glide <v> <ms>` | Glide time of oscillator 1-4, 0-2000 ms. Overrides pot 1. |
+
+Example: `noteon 60`, then `noteoff 60`.
+
+### Effects (serial)
+
+Six effects run on the mix: `filter`, `tremolo`, `vibrato`, `delay`, `phaser`, `slicer`. All start off. Full parameter table and reply formats: [docs/effects.md](../docs/effects.md).
+
+| Command | Effect |
+|---|---|
+| `fx` | Show all effects and their parameters |
+| `fx <effect> on` / `fx <effect> off` | Enable or bypass one effect |
+| `fx off` | Bypass all effects |
+| `fx <effect> <param> <value>` | Set a parameter (works while the effect is off) |
+
+Example: `fx filter cutoff 800`, then `fx filter on`.
 
 ## Build
 
@@ -80,8 +113,8 @@ firmware/test/host/run.sh
 3. Click **Connect board** and pick the board's USB port.
 
 What it does:
-- On-screen keyboard and computer keys (A W S E D F T G Y H U J K), up to 4 notes at once. Notes go to free voices, and the oldest note is stolen when all four are busy.
-- Per voice: on/off, waveform, level, detune, and "Free" to give control back to the pots.
-- Global: sync mode, pot 1 unit, read status, clear all overrides, all voices off.
+- On-screen keyboard and computer keys (A W S E D F T G Y H U J K, starting at C4), sent as `noteon` and `noteoff`. Up to 4 notes at once. In poly mode, notes go to free voices, and the oldest note is stolen when all four are busy. In unison mode, one key plays all enabled oscillators.
+- Global: voice mode (unison or poly), sync mode, the envelope, read status, clear all overrides, all voices off.
+- Per voice: on/off, waveform, level, detune, glide, and "Free" to give control back to the pots.
 
-The firmware has no effects yet (filter, delay, tremolo). The UI controls the parameters the synth has now.
+The Effects section sets and switches the six effects. See [docs/effects.md](../docs/effects.md).
