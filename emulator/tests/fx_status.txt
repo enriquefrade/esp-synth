@@ -1,0 +1,31 @@
+# Purpose: fx status lines (defaults, on/off, live values), and error replies.
+#duration 500
+@0 fx
+@100 fx delay on
+@120 fx delay time 500
+@150 fx
+@200 fx filter cutoff 200
+@210 fx filter on
+@240 fx
+@300 fx off
+@340 fx
+@400 fx bogus on
+@410 fx filter bogus 1
+@420 fx filter cutoff 99999
+@430 fx filter cutoff abc
+@440 fx filter
+#expect-serial ^fx filter off cutoff=2000 res=0\.20$
+#expect-serial ^fx tremolo off rate=5\.00 depth=0\.50$
+#expect-serial ^fx vibrato off rate=5\.00 depth=20$
+#expect-serial ^fx delay off time=300 feedback=0\.40 mix=0\.30$
+#expect-serial ^fx phaser off rate=0\.50 depth=0\.70 feedback=0\.50$
+#expect-serial ^fx slicer off rate=4\.00 duty=0\.50 depth=1\.00 div=0$
+#expect-serial ^fx delay on time=500 feedback=0\.40 mix=0\.30$
+#expect-serial ^fx filter on cutoff=200 res=0\.20$
+#expect-serial ^fx filter off cutoff=200 res=0\.20$
+#expect-serial ^fx delay off time=500 feedback=0\.40 mix=0\.30$
+#expect-serial ^ERR unknown effect \(filter, tremolo, vibrato, delay, phaser, slicer\)$
+#expect-serial ^ERR unknown parameter for filter \(cutoff, res\)$
+#expect-serial ^ERR filter cutoff must be 20-10000$
+#expect-serial ^ERR value must be a number$
+#expect-serial ^ERR usage: fx \[<effect> on\|off \| <effect> <param> <value> \| off\]$

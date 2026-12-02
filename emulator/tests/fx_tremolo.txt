@@ -1,0 +1,14 @@
+# Purpose: tremolo stays on and keeps the sound loud, and fx shows it on.
+#duration 2000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 square
+@0 noteon 60 127
+@0 fx tremolo rate 4
+@0 fx tremolo depth 1
+@0 fx tremolo on
+@1000 fx
+#expect-serial ^fx tremolo on rate=4\.00 depth=1\.00$
+#expect-loud 100 1900 0.05

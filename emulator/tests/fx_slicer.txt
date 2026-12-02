@@ -1,0 +1,22 @@
+# Purpose: slicer gates the sound at 2 Hz, 50% duty. Open parts are loud, closed parts are silent.
+#duration 2000
+@0 off 2
+@0 off 3
+@0 off 4
+@0 freq 1 1000
+@0 wave 1 square
+@0 noteon 60 127
+@0 fx slicer rate 2
+@0 fx slicer duty 0.5
+@0 fx slicer depth 1
+@0 fx slicer on
+@1000 fx
+#expect-serial ^fx slicer on rate=2\.00 duty=0\.50 depth=1\.00 div=0$
+#expect-loud 20 230
+#expect-silence 270 480 0.01
+#expect-loud 520 730
+#expect-silence 770 980 0.01
+#expect-loud 1020 1230
+#expect-silence 1270 1480 0.01
+#expect-loud 1520 1730
+#expect-silence 1770 1980 0.01
