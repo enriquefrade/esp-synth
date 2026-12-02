@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP Synth Emulator</title>
+<style>
+  :root { --bg:#0f1420; --panel:#182032; --ink:#e6edf7; --dim:#8a97ad; --acc:#4cc2ff; --on:#3ddc97; --off:#4a5568; --warn:#ffb020; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Helvetica, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:14px; padding:12px 18px; background:var(--panel); border-bottom:1px solid #243049; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header a { margin-left:auto; color:var(--acc); font-size:13px; text-decoration:none; }
+  header a:hover { text-decoration:underline; }
+  #conn { font-size:13px; color:var(--dim); display:flex; align-items:center; gap:7px; }
+  #conn::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--off); }
+  #conn.ok { color:var(--on); }
+  #conn.ok::before { background:var(--on); }
+  #conn.err { color:var(--warn); }
+  #conn.err::before { background:var(--warn); }
+  #msg { font-size:13px; color:var(--warn); background:#2a2110; border-bottom:1px solid #4a3a1a; padding:8px 18px; }
+  #msg:empty { display:none; }
+  button { font:inherit; color:var(--ink); background:#243049; border:1px solid #33415c; border-radius:6px; padding:7px 12px; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.active, button.pressed { background:var(--acc); color:#06121f; border-color:var(--acc); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.hold { min-width:170px; padding:14px 12px; user-select:none; -webkit-user-select:none; touch-action:none; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  input.txt, input.num { font:inherit; color:var(--ink); background:#0b1020; border:1px solid #33415c; border-radius:6px; padding:6px 8px; }
+  input.num { width:90px; }
+  main { display:grid; gap:16px; padding:16px 18px; max-width:1100px; margin:0 auto; }
+  section { background:var(--panel); border:1px solid #243049; border-radius:10px; padding:14px 16px; }
+  section h2 { font-size:14px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .grid3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; }
+  .lbl { display:flex; justify-content:space-between; font-size:13px; color:var(--dim); margin-bottom:6px; }
+  .lbl output { font-family: ui-monospace, Menlo, monospace; color:var(--ink); }
+  .hint, .small { font-size:12px; color:var(--dim); }
+  .small { font-family: ui-monospace, Menlo, monospace; }
+  #screen { display:block; width:800px; max-width:100%; height:auto; aspect-ratio:4 / 3; margin:0 auto; image-rendering:pixelated; border-radius:6px; background:#c9cfc2; }
+  .log { height:260px; overflow:auto; background:#0b1020; border:1px solid #243049; border-radius:6px; padding:8px 10px; font:12px/1.4 ui-monospace, Menlo, monospace; color:#b9c4d8; white-space:pre-wrap; }
+  .log div { min-height:1em; }
+  #cmd { flex:1; min-width:200px; }
+  @media (max-width: 760px) { .grid3 { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP Synth Emulator</h1>
+  <span id="conn">Checking bridge...</span>
+  <a href="ui/" target="_blank" rel="noopener">Control panel (/ui/)</a>
+</header>
+<div id="msg"></div>
+
+<main>
+  <section>
+    <h2>Screen</h2>
+    <canvas id="screen" width="400" height="300"></canvas>
+  </section>
+
+  <section>
+    <h2>Board controls</h2>
+    <div class="grid3">
+      <div>
+        <label class="lbl" for="pot1">Pot 1 (GPIO1) glide <output id="pot1v">2048</output></label>
+        <input type="range" id="pot1" min="0" max="4095" value="2048">
+      </div>
+      <div>
+        <label class="lbl" for="pot2">Pot 2 (GPIO2) level <output id="pot2v">2048</output></label>
+        <input type="range" id="pot2" min="0" max="4095" value="2048">
+      </div>
+      <div>
+        <label class="lbl" for="pot3">Pot 3 (GPIO3) detune <output id="pot3v">2048</output></label>
+        <input type="range" id="pot3" min="0" max="4095" value="2048">
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:16px">
+      <button class="hold" id="key">KEY (GPIO18)</button>
+      <button class="hold" id="boot">BOOT (GPIO0)</button>
+      <span class="hint">Keyboard: hold K for KEY, hold B for BOOT (when no input is focused).</span>
+    </div>
+
+    <div class="row" style="margin-top:16px">
+      <button id="sync-btn">Sync pulse</button>
+      <label class="small" for="bpm">BPM</label>
+      <input class="num" type="number" id="bpm" value="120" min="1" max="999" step="1">
+      <button id="clock-btn">Start clock</button>
+    </div>
+
+    <p class="hint" style="margin:14px 0 0">KEY tap = next voice, KEY hold = voice on/off, BOOT tap = waveform, BOOT hold = unison/poly, hold KEY + tap BOOT = sync mode.</p>
+  </section>
+
+  <section>
+    <h2>Audio</h2>
+    <div class="row">
+      <button id="audio-start">Start audio</button>
+      <button id="audio-stop" disabled>Stop audio</button>
+      <label class="small" for="vol">Volume</label>
+      <input type="range" id="vol" min="0" max="1" step="0.01" value="0.5" style="width:180px">
+      <output class="small" id="volv">0.50</output>
+      <span class="small" id="fill">buffer: -- ms</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Serial console</h2>
+    <div class="log" id="log"></div>
+    <div class="row" style="margin-top:10px">
+      <input class="txt" type="text" id="cmd" placeholder="serial command (Up recalls previous)" autocomplete="off" spellcheck="false">
+      <button id="send">Send</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-cmd="help">help</button>
+      <button data-cmd="status">status</button>
+      <button data-cmd="audio">audio</button>
+      <button data-cmd="pots">pots</button>
+      <button data-cmd="noteon 60">noteon 60</button>
+      <button data-cmd="noteoff 60">noteoff 60</button>
+      <button data-cmd="mode unison">mode unison</button>
+      <button data-cmd="mode poly">mode poly</button>
+      <button data-cmd="env">env</button>
+      <button data-cmd="panic">panic</button>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+
+  // ---------- frame decoding ----------
+  // BEGIN decode
+  const FRAME_W = 400, FRAME_H = 300, ROW_BYTES = 50;
+  const DARK = [0x1f, 0x24, 0x20], LIGHT = [0xc9, 0xcf, 0xc2];
+
+  function decodeBase64(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // bytes: 15000 packed 1-bit pixels (MSB = leftmost). rgba: 400*300*4 array.
+  // Returns false if the frame has the wrong size.
+  function frameToRGBA(bytes, rgba) {
+    if (bytes.length !== ROW_BYTES * FRAME_H) return false;
+    for (let y = 0; y < FRAME_H; y++) {
+      for (let xb = 0; xb < ROW_BYTES; xb++) {
+        const b = bytes[y * ROW_BYTES + xb];
+        for (let bit = 0; bit < 8; bit++) {
+          const c = ((b >> (7 - bit)) & 1) ? DARK : LIGHT;
+          const o = (y * FRAME_W + xb * 8 + bit) * 4;
+          rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255;
+        }
+      }
+    }
+    return true;
+  }
+  // END decode
+
+  // ---------- audio worklet (inline module, loaded from a Blob URL) ----------
+  // BEGIN worklet
+  const WORKLET_SRC = `
+class PcmRing extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.cap = 2 * sampleRate;                       // 2 s ring buffer
+    this.maxFill = Math.round(0.3 * sampleRate);     // keep latency under 0.3 s
+    this.buf = new Float32Array(this.cap);
+    this.r = 0;
+    this.w = 0;
+    this.count = 0;
+    this.sinceReport = 0;
+    this.port.onmessage = (e) => {
+      if (e.data && e.data.type === 'push') this.push(e.data.samples);
+    };
+  }
+  push(samples) {
+    for (let i = 0; i < samples.length; i++) {
+      this.buf[this.w] = samples[i];
+      this.w = (this.w + 1) % this.cap;
+      if (this.count < this.cap) this.count++;
+      else this.r = (this.r + 1) % this.cap;         // full: overwrite the oldest
+    }
+    if (this.count > this.maxFill) {                 // too far behind: drop the oldest
+      const drop = this.count - this.maxFill;
+      this.r = (this.r + drop) % this.cap;
+      this.count = this.maxFill;
+    }
+  }
+  process(inputs, outputs) {
+    const out = outputs[0][0];
+    if (!out) return true;
+    for (let i = 0; i < out.length; i++) {
+      if (this.count > 0) {
+        out[i] = this.buf[this.r];
+        this.r = (this.r + 1) % this.cap;
+        this.count--;
+      } else {
+        out[i] = 0;                                  // underrun: silence
+      }
+    }
+    this.sinceReport += out.length;
+    if (this.sinceReport >= sampleRate / 4) {        // about 4 reports per second
+      this.sinceReport = 0;
+      this.port.postMessage({ type: 'fill', ms: Math.round(this.count * 1000 / sampleRate) });
+    }
+    return true;
+  }
+}
+registerProcessor('pcm-ring', PcmRing);
+`;
+  // END worklet
+
+  // ---------- status and errors ----------
+  function showError(msg) { $('msg').textContent = msg; }
+  function clearError() { $('msg').textContent = ''; }
+
+  // POST helper. Returns true on success; on failure shows the error in the status area.
+  async function post(path, body) {
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      clearError();
+      return true;
+    } catch (e) {
+      showError(`POST ${path} failed: ${e.message}`);
+      return false;
+    }
+  }
+
+  async function pollStatus() {
+    const conn = $('conn');
+    try {
+      const res = await fetch('status', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const s = await res.json();
+      conn.className = s.running ? 'ok' : 'err';
+      conn.textContent = s.running ? `Emulator running (pid ${s.pid})` : 'Emulator not running';
+    } catch (e) {
+      conn.className = 'err';
+      conn.textContent = 'Bridge unreachable';
+      showError(`Status check failed: ${e.message}`);
+    }
+  }
+  pollStatus();
+  setInterval(pollStatus, 2000);
+
+  // ---------- screen ----------
+  const canvas = $('screen');
+  const cctx = canvas.getContext('2d');
+  const image = cctx.createImageData(FRAME_W, FRAME_H);
+
+  function onFrame(b64) {
+    let bytes;
+    try { bytes = decodeBase64(b64); } catch (e) { showError('Bad frame data: ' + e.message); return; }
+    if (frameToRGBA(bytes, image.data)) cctx.putImageData(image, 0, 0);
+  }
+  const frameEvents = new EventSource('frame/events');
+  frameEvents.onmessage = e => onFrame(e.data);
+  frameEvents.onerror = () => showError('Frame stream interrupted, retrying...');
+
+  // ---------- board: pots ----------
+  // Each pot sends at most one request per 30 ms; the latest value is always sent.
+  const pots = [1, 2, 3].map(n => ({ n, el: $('pot' + n), out: $('pot' + n + 'v'), last: 0, timer: null, pending: null }));
+  function flushPot(p) {
+    p.timer = null;
+    const v = p.pending;
+    p.pending = null;
+    p.last = Date.now();
+    post('hw', `pot ${p.n} ${v}`);
+  }
+  pots.forEach(p => {
+    p.el.addEventListener('input', () => {
+      p.out.textContent = p.el.value;
+      p.pending = p.el.value;
+      if (p.timer === null) {
+        p.timer = setTimeout(() => flushPot(p), Math.max(0, 30 - (Date.now() - p.last)));
+      }
+    });
+  });
+
+  // ---------- board: KEY and BOOT ----------
+  // Each button can be held by the pointer and/or the keyboard; the hardware
+  // line is sent only when the first source presses and the last one releases.
+  const holds = {
+    key: { el: $('key'), srcs: new Set() },
+    boot: { el: $('boot'), srcs: new Set() },
+  };
+  function press(name, src) {
+    const h = holds[name];
+    if (h.srcs.has(src)) return;
+    h.srcs.add(src);
+    if (h.srcs.size === 1) {
+      h.el.classList.add('pressed');
+      post('hw', `${name} down`);
+    }
+  }
+  function release(name, src) {
+    const h = holds[name];
+    if (!h.srcs.delete(src)) return;
+    if (h.srcs.size === 0) {
+      h.el.classList.remove('pressed');
+      post('hw', `${name} up`);
+    }
+  }
+  for (const name of Object.keys(holds)) {
+    const el = holds[name].el;
+    el.addEventListener('pointerdown', e => { e.preventDefault(); press(name, 'ptr'); });
+    el.addEventListener('pointerup', () => release(name, 'ptr'));
+    el.addEventListener('pointerleave', () => release(name, 'ptr'));
+    el.addEventListener('pointercancel', () => release(name, 'ptr'));
+  }
+
+  const KEY_TO_BUTTON = { k: 'key', b: 'boot' };
+  function typing() {
+    const a = document.activeElement;
+    return !!a && (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || a.isContentEditable);
+  }
+  window.addEventListener('keydown', e => {
+    const name = KEY_TO_BUTTON[e.key.toLowerCase()];
+    if (!name || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing()) return;
+    press(name, 'kbd');
+  });
+  window.addEventListener('keyup', e => {
+    const name = KEY_TO_BUTTON[e.key.toLowerCase()];
+    if (name) release(name, 'kbd');
+  });
+  window.addEventListener('blur', () => {
+    for (const name of Object.keys(holds)) { release(name, 'kbd'); release(name, 'ptr'); }
+  });
+
+  // ---------- board: sync and clock ----------
+  $('sync-btn').addEventListener('click', () => post('hw', 'sync'));
+
+  let clockOn = false;
+  const clockBtn = $('clock-btn');
+  clockBtn.addEventListener('click', async () => {
+    if (!clockOn) {
+      const bpm = Math.round(Number($('bpm').value));
+      if (!(bpm > 0)) { showError('BPM must be a positive number.'); return; }
+      if (await post('hw', `clock ${bpm}`)) {
+        clockOn = true;
+        clockBtn.textContent = 'Stop clock';
+        clockBtn.classList.add('active');
+      }
+    } else if (await post('hw', 'clock 0')) {
+      clockOn = false;
+      clockBtn.textContent = 'Start clock';
+      clockBtn.classList.remove('active');
+    }
+  });
+
+  // ---------- audio ----------
+  // session = { ac, ctx, node, gain, reader } while audio is running, otherwise null.
+  let audio = null;
+  const volEl = $('vol');
+  volEl.addEventListener('input', () => {
+    $('volv').textContent = (+volEl.value).toFixed(2);
+    if (audio && audio.gain) audio.gain.gain.value = +volEl.value;
+  });
+
+  // Reads /audio (s16le, mono, 24000 Hz) and posts Float32 chunks to the worklet.
+  async function pumpAudio(s) {
+    let carry = -1;                                  // leftover byte of an odd-sized chunk
+    for (;;) {
+      const { value, done } = await s.reader.read();
+      if (done) return;
+      let bytes = value;
+      if (carry >= 0) {
+        const merged = new Uint8Array(bytes.length + 1);
+        merged[0] = carry;
+        merged.set(bytes, 1);
+        bytes = merged;
+        carry = -1;
+      }
+      if (bytes.length % 2) {
+        carry = bytes[bytes.length - 1];
+        bytes = bytes.subarray(0, bytes.length - 1);
+      }
+      const n = bytes.length >> 1;
+      if (n === 0) continue;
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const samples = new Float32Array(n);
+      for (let i = 0; i < n; i++) samples[i] = dv.getInt16(i * 2, true) / 32768;
+      s.node.port.postMessage({ type: 'push', samples }, [samples.buffer]);
+    }
+  }
+
+  function stopAudio() {
+    const s = audio;
+    if (!s) return;
+    audio = null;
+    s.ac.abort();
+    if (s.reader) s.reader.cancel().catch(() => {});
+    if (s.ctx) s.ctx.close().catch(() => {});
+    $('fill').textContent = 'buffer: -- ms';
+    $('audio-start').disabled = false;
+    $('audio-stop').disabled = true;
+  }
+
+  async function startAudio() {
+    if (audio) return;
+    $('audio-start').disabled = true;
+    clearError();
+    // Created synchronously inside the click handler so the browser allows it.
+    const s = { ac: new AbortController(), ctx: null, node: null, gain: null, reader: null };
+    audio = s;
+    try {
+      s.ctx = new AudioContext({ sampleRate: 24000 });
+      const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'text/javascript' }));
+      try { await s.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      if (audio !== s) return;                       // stopped while loading
+      s.node = new AudioWorkletNode(s.ctx, 'pcm-ring', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+      s.gain = s.ctx.createGain();
+      s.gain.gain.value = +volEl.value;
+      s.node.connect(s.gain).connect(s.ctx.destination);
+      s.node.port.onmessage = e => {
+        if (e.data && e.data.type === 'fill') $('fill').textContent = `buffer: ${e.data.ms} ms`;
+      };
+      if (s.ctx.state === 'suspended') await s.ctx.resume();
+      $('audio-stop').disabled = false;
+
+      const res = await fetch('audio', { signal: s.ac.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      s.reader = res.body.getReader();
+      await pumpAudio(s);
+      if (audio === s) { showError('Audio stream ended.'); stopAudio(); }
+    } catch (e) {
+      if (audio === s && !s.ac.signal.aborted) { showError(`Audio failed: ${e.message}`); stopAudio(); }
+    }
+  }
+
+  $('audio-start').addEventListener('click', startAudio);
+  $('audio-stop').addEventListener('click', stopAudio);
+
+  // ---------- serial console ----------
+  const MAX_LINES = 500;
+  const logEl = $('log');
+  const serialEvents = new EventSource('serial/events');
+  serialEvents.onmessage = e => {
+    const line = document.createElement('div');
+    line.textContent = e.data;
+    logEl.appendChild(line);
+    while (logEl.childElementCount > MAX_LINES) logEl.removeChild(logEl.firstElementChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+  serialEvents.onerror = () => showError('Serial stream interrupted, retrying...');
+
+  const cmdEl = $('cmd');
+  const cmdHistory = [];
+  let histPos = 0;
+
+  function sendSerial(line) {
+    const text = line.trim();
+    if (!text) return;
+    return post('serial', text + '\n');
+  }
+  function submitCmd() {
+    const text = cmdEl.value.trim();
+    if (!text) return;
+    if (cmdHistory[cmdHistory.length - 1] !== text) cmdHistory.push(text);
+    histPos = cmdHistory.length;
+    cmdEl.value = '';
+    sendSerial(text);
+  }
+  cmdEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitCmd();
+    } else if (e.key === 'ArrowUp') {
+      if (cmdHistory.length === 0) return;
+      e.preventDefault();
+      histPos = Math.max(0, histPos - 1);
+      cmdEl.value = cmdHistory[histPos];
+    } else if (e.key === 'ArrowDown') {
+      if (histPos >= cmdHistory.length) return;
+      e.preventDefault();
+      histPos++;
+      cmdEl.value = histPos < cmdHistory.length ? cmdHistory[histPos] : '';
+    }
+  });
+  $('send').addEventListener('click', submitCmd);
+  document.querySelectorAll('button[data-cmd]').forEach(b => {
+    b.addEventListener('click', () => sendSerial(b.dataset.cmd));
+  });
+})();
+</script>
+</body>
+</html>
