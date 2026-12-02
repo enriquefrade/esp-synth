@@ -1,0 +1,16 @@
+# Purpose: in unison, an oscillator switched on while a key is held joins the note at once.
+#duration 1200
+@0 off 2
+@0 off 3
+@0 off 4
+@0 wave 2 square
+@100 noteon 60 127
+@500 on 2
+@560 status
+@700 noteoff 60
+@1150 status
+#expect-serial ^v2 on\s+SQR hz=261\.63 .*note=C4 env=(attack|decay|sustain)
+#expect-serial ^v1 on\s+SAW hz=261\.63 .*note=C4 env=(decay|sustain)
+#expect-serial ^v2 on\s+SQR .*note=-- env=idle
+#expect-loud 200 480
+#expect-silence 1060 1200

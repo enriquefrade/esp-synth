@@ -1,0 +1,19 @@
+# Purpose: unison last-note priority: legato retains the envelope, release falls back to the held key, last release goes to idle and silence.
+#duration 2000
+@100 noteon 60 127
+@500 noteon 64 127
+@520 status
+@800 noteoff 64
+@820 status
+@1000 noteoff 60
+@1100 status
+@1500 status
+#expect-serial ^v1 on\s+SAW hz=329\.63 level=0\.50 detune=\+0c glide=0ms note=E4 env=sustain$
+#expect-no-serial note=E4 env=(attack|decay)
+#expect-serial ^v1 on\s+SAW hz=261\.63 .*note=C4 env=sustain
+#expect-serial note=C4 env=release
+#expect-serial note=-- env=idle
+#expect-loud 300 480
+#expect-loud 560 790
+#expect-loud 840 990
+#expect-silence 1400 1900

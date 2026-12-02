@@ -1,0 +1,35 @@
+# Purpose: each note, glide and envelope error reply uses the documented ERR text, and rejected commands make no sound.
+#duration 1500
+@0 noteon
+@10 noteon 60 1 2
+@20 noteoff
+@30 noteoff 1 2
+@40 noteon 128
+@50 noteon 60.5
+@60 noteon 60 0
+@70 noteon 60 128
+@80 noteoff -1
+@90 mode bogus
+@100 env bogus 1
+@110 env attack 6000
+@120 env sustain 1.5
+@130 env attack
+@140 env attack 1 2
+@150 glide 1 2500
+@160 env attack abc
+@170 glide 1 abc
+@180 pitch hz
+#expect-serial ^ERR usage: noteon <note 0-127> \[velocity 1-127\]$
+#expect-serial ^ERR usage: noteoff <note 0-127>$
+#expect-serial ^ERR note must be 0-127$
+#expect-serial ^ERR velocity must be 1-127$
+#expect-serial ^ERR mode must be unison or poly$
+#expect-serial ^ERR unknown envelope parameter \(attack, decay, sustain, release\)$
+#expect-serial ^ERR env attack must be 0-5000$
+#expect-serial ^ERR env sustain must be 0-1$
+#expect-serial ^ERR usage: env \[<param> <value>\]$
+#expect-serial ^ERR glide must be 0-2000 ms$
+#expect-serial ^ERR value must be a number$
+#expect-serial ^ERR unknown command \(try: help\)$
+#expect-no-serial ^OK$
+#expect-silence 0 1500

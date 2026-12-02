@@ -1,0 +1,10 @@
+# Purpose: envelope gates the sound: defaults as documented, silent before a note, loud while the key is down, silent after release.
+#duration 2000
+@0 env
+@500 noteon 60 127
+@1000 noteoff 60
+#expect-serial ^env attack=5 decay=200 sustain=0\.70 release=300$
+#expect-silence 0 450
+#expect-loud 600 950
+#expect-loud 1020 1150
+#expect-silence 1400 2000

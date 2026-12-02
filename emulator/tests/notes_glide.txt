@@ -1,0 +1,19 @@
+# Purpose: unison glide: one triangle voice slides from C4 to C5 over 500 ms (exponential in pitch), then holds C5.
+#duration 2400
+@0 off 2
+@0 off 3
+@0 off 4
+@0 wave 1 tri
+@0 glide 1 500
+@100 noteon 60 127
+@900 status
+@1000 noteon 72 127
+@1250 status
+@1600 status
+#expect-serial ^v1 on\s+TRI hz=261\.63 level=0\.50 detune=\+0c glide=500ms note=C4 env=sustain
+#expect-serial ^v1 on\s+TRI hz=3[67]\d\.\d\d .*note=C5 env=sustain
+#expect-serial ^v1 on\s+TRI hz=523\.25 .*note=C5 env=sustain
+#expect-freq 800 980 261.63
+#expect-freq 1000 1100 281 4
+#expect-freq 1200 1300 370 4
+#expect-freq 1600 2300 523.25
